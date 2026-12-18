@@ -5,6 +5,7 @@ edition = "2024"
 description = "Bus-agnostic Motorola 68000 CPU core"
 repository = "https://github.com/leirn/cpu-m68k"
 readme = "README.md"
+license = "MIT OR Apache-2.0"
 keywords = ["emulator", "68000", "m68k", "megadrive", "ti-89"]
 categories = ["emulators", "no-std"]
 
