@@ -1,0 +1,15 @@
+[package]
+name = "cpu-m68k"
+version = "0.1.0"
+edition = "2024"
+description = "Bus-agnostic Motorola 68000 CPU core"
+repository = "https://github.com/leirn/cpu-m68k"
+readme = "README.md"
+keywords = ["emulator", "68000", "m68k", "megadrive", "ti-89"]
+categories = ["emulators", "no-std"]
+
+[dependencies]
+
+[dev-dependencies]
+flate2 = "1"
+serde_json = "1"
