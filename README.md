@@ -1,23 +1,26 @@
 # cpu-m68k
 
-Bus-agnostic Motorola 68000 CPU core in Rust (`no_std`), meant for the
+Bus-agnostic Motorola 68000 CPU core in Rust (`no_std`), built on
+[cpu-bus](https://github.com/leirn/cpu-bus), meant for the
 TI-89 / TI-92 family, the Mega Drive, the Neo Geo, the Amiga and the
 Atari ST.
 
 ## Usage
 
-The host machine implements `Bus`: 24-bit addresses, 16-bit big-endian data
-bus. Each bus cycle lasts 4 clocks; the CPU calls `tick` before each access
-and for internal cycles, so peripherals can be advanced there. Interrupts
-use autovectors by default (`interrupt_ack` returns 24 + level), which is
-what the Mega Drive and the TI-89 use.
+The machine implements `cpu_bus::Bus16` (24-bit addresses, 16-bit
+big-endian data) and `cpu_m68k::Bus` (interrupt acknowledge). Each bus cycle
+lasts 4 clocks; the CPU calls `tick` before each access and for internal
+cycles, so peripherals can be advanced there. Interrupts use autovectors by
+default (`interrupt_ack` returns 24 + level), which is what the Mega Drive and
+the TI-89 use.
 
 ```rust
+use cpu_m68k::cpu_bus::Bus16;
 use cpu_m68k::{Bus, Cpu};
 
 struct Machine { ram: Vec<u8> }
 
-impl Bus for Machine {
+impl Bus16 for Machine {
     fn read_byte(&mut self, addr: u32) -> u8 { self.ram[addr as usize] }
     fn read_word(&mut self, addr: u32) -> u16 {
         u16::from_be_bytes([self.ram[addr as usize], self.ram[addr as usize + 1]])
@@ -27,6 +30,8 @@ impl Bus for Machine {
         self.ram[addr as usize..addr as usize + 2].copy_from_slice(&value.to_be_bytes());
     }
 }
+
+impl Bus for Machine {}
 
 let mut machine = Machine { ram: vec![0; 0x100_0000] };
 let mut cpu = Cpu::new();

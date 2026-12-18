@@ -7,6 +7,7 @@
 //! Opcodes that are not implemented yet panic; they are counted apart and
 //! do not fail the run. Only wrong results do.
 
+use cpu_m68k::cpu_bus::Bus16;
 use cpu_m68k::{Bus, Cpu, Registers};
 use flate2::read::GzDecoder;
 use serde_json::Value;
@@ -28,7 +29,7 @@ impl TestBus {
     }
 }
 
-impl Bus for TestBus {
+impl Bus16 for TestBus {
     fn read_byte(&mut self, addr: u32) -> u8 {
         self.byte(addr)
     }
@@ -51,6 +52,8 @@ impl Bus for TestBus {
         self.cycles += cycles;
     }
 }
+
+impl Bus for TestBus {}
 
 fn field(state: &Value, key: &str) -> u64 {
     state[key]

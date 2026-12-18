@@ -235,3 +235,17 @@ impl Cpu {
         self.prefetch[1] = self.read_word(bus, self.regs.pc.wrapping_add(2));
     }
 }
+
+impl<B: Bus> cpu_bus::Cpu<B> for Cpu {
+    fn reset(&mut self, bus: &mut B) {
+        Cpu::reset(self, bus);
+    }
+
+    fn step(&mut self, bus: &mut B) -> u32 {
+        Cpu::step(self, bus)
+    }
+
+    fn cycles(&self) -> u64 {
+        self.cycles
+    }
+}
