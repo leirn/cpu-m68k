@@ -12,6 +12,17 @@ pub enum Size {
     Long,
 }
 
+impl Size {
+    /// Operand size in bytes.
+    pub fn bytes(self) -> u32 {
+        match self {
+            Size::Byte => 1,
+            Size::Word => 2,
+            Size::Long => 4,
+        }
+    }
+}
+
 /// Effective address: the 12 addressing modes of the 68000.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ea {
@@ -71,7 +82,6 @@ impl Ea {
     }
 
     /// One bit per mode, for the classes of [`ea_class`].
-
     pub fn class_bit(self) -> u16 {
         1 << match self {
             Ea::DataReg(_) => 0,

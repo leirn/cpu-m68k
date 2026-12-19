@@ -111,7 +111,7 @@ impl Cpu {
     }
 
     /// `d8(base,Xn)`: brief extension word D/A, register, W/L, displacement.
-    fn indexed(&self, base: u32, extension: u16) -> u32 {
+    pub(crate) fn indexed(&self, base: u32, extension: u16) -> u32 {
         let reg = usize::from((extension >> 12) & 7);
         let index = if extension & 0x8000 != 0 {
             self.regs.addr(reg)

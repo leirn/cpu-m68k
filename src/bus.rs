@@ -12,4 +12,8 @@ pub trait Bus: cpu_bus::Bus16 {
     fn interrupt_ack(&mut self, level: u8) -> u8 {
         24 + level
     }
+
+    /// The RESET instruction pulses the reset line of the other devices
+    /// for 124 clocks; the CPU itself is not reset. Default: nothing.
+    fn reset_devices(&mut self) {}
 }

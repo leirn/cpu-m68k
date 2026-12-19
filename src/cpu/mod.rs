@@ -40,9 +40,11 @@ pub(crate) mod vector {
     pub const CHK: u8 = 6;
     pub const TRAPV: u8 = 7;
     pub const PRIVILEGE_VIOLATION: u8 = 8;
+    pub const TRACE: u8 = 9;
     pub const LINE_A: u8 = 10;
     pub const LINE_F: u8 = 11;
-    pub const TRAP_0: u8 = 32;
+    /// TRAP #0, TRAP #n is TRAP_BASE + n
+    pub const TRAP_BASE: u8 = 32;
 }
 
 /// Programmer-visible registers. A7 is not stored directly: it is USP or
@@ -131,6 +133,8 @@ pub struct Cpu {
     pub halted: bool,
     cycles: u64,
     ipl: u8,
+    /// Level 7 reached since the last level 7 interrupt
+    nmi_pending: bool,
     /// Opcode of the instruction being executed, for address error frames
     ir: u16,
 }
@@ -153,7 +157,7 @@ impl Cpu {
         let result = (|| -> Result<()> {
             self.regs.ssp = self.read_long(bus, 0)?;
             let pc = self.read_long(bus, 4)?;
-            self.jump(bus, pc)
+            self.vector_jump(bus, pc)
         })();
         if result.is_err() {
             self.halted = true;
@@ -162,7 +166,12 @@ impl Cpu {
 
     /// Level on the IPL pins (0 = no interrupt, 1 to 7).
     pub fn set_ipl(&mut self, level: u8) {
-        self.ipl = level & 7;
+        let level = level & 7;
+        // Level 7 cannot be masked, and is taken on its rising edge only
+        if level == 7 && self.ipl != 7 {
+            self.nmi_pending = true;
+        }
+        self.ipl = level;
     }
 
     /// Executes one instruction (or one exception) and returns the number
@@ -171,29 +180,39 @@ impl Cpu {
         let start = self.cycles;
         if self.halted {
             self.idle(bus, 4);
-        } else if self.ipl > self.regs.interrupt_mask() || self.ipl == 7 {
-            // TODO: level 7 is edge-triggered; holding it must not loop.
-            self.interrupt(bus, self.ipl);
+        } else if self.nmi_pending || (self.ipl < 7 && self.ipl > self.regs.interrupt_mask()) {
+            let level = if self.nmi_pending { 7 } else { self.ipl };
+            self.nmi_pending = false;
+            self.interrupt(bus, level);
         } else if self.stopped {
             self.idle(bus, 4);
         } else {
+            let trace = self.regs.sr & sr::T != 0;
             self.ir = self.prefetch[0];
             let instruction = decode(self.ir);
-            if let Err(error) = self.execute(bus, instruction) {
+            let mut result = self.execute(bus, instruction);
+            if result.is_ok() && trace {
+                // Trace exception after the instruction, to the next one
+                self.idle(bus, 4);
+                let pc = self.regs.pc;
+                result = self.exception(bus, vector::TRACE, pc);
+            }
+            if let Err(error) = result {
                 self.address_error(bus, error);
             }
         }
-        // TODO: trace exception when T was set at the start of the step.
         (self.cycles - start) as u32
     }
 
+    /// Interrupt: 6 internal clocks, the acknowledge cycle, 4 more, then the
+    /// usual exception frame (44 clocks with an autovector).
     fn interrupt(&mut self, bus: &mut impl Bus, level: u8) {
         self.stopped = false;
+        self.idle(bus, 6);
         let vector = bus.interrupt_ack(level);
-        // TODO: real timing of the acknowledge cycle.
+        self.idle(bus, 8);
         let pc = self.regs.pc;
-        let result = self.exception(bus, vector, pc);
-        self.regs.sr = (self.regs.sr & !sr::IPL_MASK) | (u16::from(level) << 8);
+        let result = self.exception_with_mask(bus, vector, pc, Some(level));
         if let Err(error) = result {
             self.address_error(bus, error);
         }
@@ -208,8 +227,22 @@ impl Cpu {
         vector: u8,
         return_pc: u32,
     ) -> Result<()> {
+        self.exception_with_mask(bus, vector, return_pc, None)
+    }
+
+    /// Exception frame; an interrupt also raises the mask to its level.
+    fn exception_with_mask(
+        &mut self,
+        bus: &mut impl Bus,
+        vector: u8,
+        return_pc: u32,
+        level: Option<u8>,
+    ) -> Result<()> {
         let old_sr = self.regs.sr;
         self.regs.sr = (old_sr | sr::S) & !sr::T;
+        if let Some(level) = level {
+            self.regs.sr = (self.regs.sr & !sr::IPL_MASK) | (u16::from(level) << 8);
+        }
         let sp = self.regs.ssp.wrapping_sub(6);
         self.regs.ssp = sp;
         // Order of the real CPU: PC low, SR, PC high
@@ -217,12 +250,21 @@ impl Cpu {
         self.write_word(bus, sp, old_sr)?;
         self.write_word(bus, sp.wrapping_add(2), (return_pc >> 16) as u16)?;
         let target = self.read_long(bus, u32::from(vector) * 4)?;
-        self.jump(bus, target)
+        self.vector_jump(bus, target)
     }
 
     /// Group 0 exception after an odd word access: 14-byte frame with the
     /// access type, the address, the opcode, SR and PC. A second fault
     /// while doing so halts the CPU.
+    /// Jump to an exception handler: 2 internal clocks between the fetches.
+    fn vector_jump(&mut self, bus: &mut impl Bus, target: u32) -> Result<()> {
+        self.regs.pc = target;
+        self.prefetch[0] = self.read_program(bus, target)?;
+        self.idle(bus, 2);
+        self.prefetch[1] = self.read_program(bus, target.wrapping_add(2))?;
+        Ok(())
+    }
+
     fn address_error(&mut self, bus: &mut impl Bus, error: AddressError) {
         self.idle(bus, 4);
         let old_sr = self.regs.sr;
@@ -232,7 +274,9 @@ impl Cpu {
         let space = if error.program { 2 } else { 1 };
         let mode = if self.regs.supervisor() { 4 } else { 0 };
         let read = if error.write { 0 } else { 0x10 };
-        let status = (self.ir & 0xffe0) | read | mode | space;
+        // Bit 3 is set for a fetch from program space
+        let program = if error.program { 0x08 } else { 0 };
+        let status = (self.ir & 0xffe0) | read | program | mode | space;
         self.regs.sr = (old_sr | sr::S) & !sr::T;
         let sp = self.regs.ssp.wrapping_sub(14);
         self.regs.ssp = sp;
@@ -246,7 +290,7 @@ impl Cpu {
             self.write_word(bus, sp, status)?;
             self.write_word(bus, sp.wrapping_add(2), (error.address >> 16) as u16)?;
             let target = self.read_long(bus, u32::from(vector::ADDRESS_ERROR) * 4)?;
-            self.jump(bus, target)
+            self.vector_jump(bus, target)
         })();
         if result.is_err() {
             self.halted = true;

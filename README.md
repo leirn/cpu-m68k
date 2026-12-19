@@ -58,24 +58,38 @@ by `scripts/fetch-test-data.sh` into `test-data/`, pinned to a commit:
   ```
 
 - SingleStepTests compare registers, prefetch queue, memory and clocks after
-  each instruction (the `.json.gz` files are read directly):
+  each instruction (the `.json.gz` files are read directly). All 124 files
+  pass: 1,000,060 tests, address errors included (2 tests whose expected
+  state contradicts their own bus cycles are skipped). About 20 s in release
+  mode; `SST_FILTER=MOVE,ADD` runs some files only.
 
   ```sh
   SST_DIR=test-data/sst cargo test --release --test single_step -- --ignored --nocapture
   ```
 
-CI runs both.
+- `tests/interrupts.rs` covers what SingleStepTests leaves out: reset,
+  interrupts (autovector, mask, edge-triggered level 7), STOP, trace,
+  user-mode privilege violations, illegal opcodes, double fault.
+
+CI runs all of them.
 
 ## Status
 
 | Step | Status |
 |---|---|
 | 1. Decoder: declarative list of patterns, runtime decoding | done, matches the reference map on all 65,536 opcodes |
-| 2. Execution of every instruction, checked with SingleStepTests | `NOP`, `STOP`, `MOVEQ` |
+| 2. Execution of every instruction, checked with SingleStepTests | done, cycle-exact on the whole suite |
 | 3. 65,536-entry table built from the same patterns | only if profiling asks for it |
 
-Also in place: registers with USP/SSP switching, prefetch queue, reset,
-interrupts and exception processing.
+Timing follows the bus: every read, write and internal cycle goes through
+`Bus16::tick` in the order of the real CPU, prefetches included, so the
+clocks of `step()` are those of the hardware (DIVU/DIVS included). Address
+errors build the 14-byte group 0 frame with the values the 68000 really
+pushes.
+
+Layout: `src/cpu/bus_cycles.rs` (bus accesses, prefetch queue),
+`src/cpu/operand.rs` (effective addresses), `src/cpu/execute.rs`
+(instructions), `src/cpu/mod.rs` (registers, exceptions, interrupts).
 
 The decoder (`src/decode.rs`) describes each instruction once, as a mask, a
 value and the addressing modes it accepts (`src/instruction.rs`). A pattern

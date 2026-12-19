@@ -7,7 +7,7 @@
 //! [`Cpu::prefetch_next`]: IR takes the next opcode from IRC, and IRC is
 //! refilled.
 
-use super::{AddressError, Cpu, Result, sr};
+use super::{AddressError, Cpu, Result};
 use crate::Bus;
 use crate::instruction::Size;
 
@@ -116,7 +116,7 @@ impl Cpu {
     }
 
     /// Program fetch: fails on an odd address, like data accesses.
-    fn read_program(&mut self, bus: &mut impl Bus, address: u32) -> Result<u16> {
+    pub(crate) fn read_program(&mut self, bus: &mut impl Bus, address: u32) -> Result<u16> {
         Self::check_alignment(address, false, true)?;
         self.idle(bus, 4);
         Ok(bus.read_word(address & ADDRESS_MASK))
@@ -152,9 +152,14 @@ impl Cpu {
     /// Loads the prefetch queue at `target`: two prefetches with 2 internal
     /// clocks between them. PC ends on `target`.
     pub(crate) fn jump(&mut self, bus: &mut impl Bus, target: u32) -> Result<()> {
-        self.regs.pc = target;
+        // On an odd target the address error frame holds target - 4, as
+        // if PC had already been set up for the prefetch
+        self.regs.pc = if target & 1 != 0 {
+            target.wrapping_sub(4)
+        } else {
+            target
+        };
         self.prefetch[0] = self.read_program(bus, target)?;
-        self.idle(bus, 2);
         self.prefetch[1] = self.read_program(bus, target.wrapping_add(2))?;
         Ok(())
     }
@@ -167,9 +172,5 @@ impl Cpu {
             Size::Word => 2,
             Size::Long => 4,
         }
-    }
-
-    pub(crate) fn supervisor_or_privilege_violation(&self) -> bool {
-        self.regs.sr & sr::S != 0
     }
 }
