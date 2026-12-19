@@ -90,6 +90,34 @@ fn ram(state: &Value) -> impl Iterator<Item = (u32, u8)> + '_ {
     })
 }
 
+/// Only the registers that differ.
+fn register_diff(got: &Registers, want: &Registers) -> String {
+    let mut out = Vec::new();
+    for i in 0..8 {
+        if got.d[i] != want.d[i] {
+            out.push(format!("d{i} {:#x} != {:#x}", got.d[i], want.d[i]));
+        }
+    }
+    for i in 0..7 {
+        if got.a[i] != want.a[i] {
+            out.push(format!("a{i} {:#x} != {:#x}", got.a[i], want.a[i]));
+        }
+    }
+    for (name, g, w) in [
+        ("usp", got.usp, want.usp),
+        ("ssp", got.ssp, want.ssp),
+        ("pc", got.pc, want.pc),
+    ] {
+        if g != w {
+            out.push(format!("{name} {g:#x} != {w:#x}"));
+        }
+    }
+    if got.sr != want.sr {
+        out.push(format!("sr {:#06x} != {:#06x}", got.sr, want.sr));
+    }
+    format!("registers: {}", out.join(", "))
+}
+
 fn run_one(test: &Value) -> Result<(), String> {
     let mut cpu = Cpu::new();
     let mut bus = TestBus::default();
@@ -103,7 +131,7 @@ fn run_one(test: &Value) -> Result<(), String> {
 
     let want = registers(&test["final"]);
     if cpu.regs != want {
-        return Err(format!("registers: got {:?}, want {want:?}", cpu.regs));
+        return Err(register_diff(&cpu.regs, &want));
     }
     let want_prefetch = prefetch(&test["final"]);
     if cpu.prefetch != want_prefetch {
@@ -144,38 +172,64 @@ fn load(path: &Path) -> Vec<Value> {
     serde_json::from_str(&text).unwrap()
 }
 
+/// One line per file: passed / failed / not implemented, and the first
+/// failures. `SST_FILTER` keeps the files whose name starts with one of its
+/// comma-separated prefixes.
 #[test]
 #[ignore = "needs SST_DIR pointing to the SingleStepTests JSON files"]
 fn single_step_tests() {
     let dir = env::var("SST_DIR").expect("set SST_DIR to the SingleStepTests folder");
+    let filters: Vec<String> = env::var("SST_FILTER")
+        .map(|f| f.split(',').map(str::to_string).collect())
+        .unwrap_or_default();
     let mut files: Vec<_> = fs::read_dir(&dir)
         .expect("cannot read SST_DIR")
         .filter_map(Result::ok)
         .map(|entry| entry.path())
         .filter(|path| {
-            let name = path.to_string_lossy();
-            name.ends_with(".json") || name.ends_with(".json.gz")
+            let name = path.file_name().unwrap().to_string_lossy();
+            (name.ends_with(".json") || name.ends_with(".json.gz"))
+                && (filters.is_empty() || filters.iter().any(|f| name.starts_with(f.as_str())))
         })
         .collect();
     files.sort();
 
     panic::set_hook(Box::new(|_| {}));
     let (mut passed, mut failed, mut missing) = (0usize, 0usize, 0usize);
+    let mut failing_files = Vec::new();
     for path in &files {
+        let name = path
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .replace(".json.gz", "");
+        let (mut file_passed, mut file_failed, mut file_missing) = (0, 0, 0);
         for test in &load(path) {
             match panic::catch_unwind(AssertUnwindSafe(|| run_one(test))) {
-                Ok(Ok(())) => passed += 1,
+                Ok(Ok(())) => file_passed += 1,
                 Ok(Err(msg)) => {
-                    failed += 1;
-                    if failed <= 20 {
+                    file_failed += 1;
+                    if file_failed <= 3 {
                         eprintln!("FAIL {}: {msg}", test["name"]);
                     }
                 }
-                Err(_) => missing += 1,
+                Err(_) => file_missing += 1,
             }
         }
+        if file_failed > 0 || file_missing > 0 {
+            failing_files.push(format!(
+                "{name} ({file_passed}/{})",
+                file_passed + file_failed + file_missing
+            ));
+        }
+        passed += file_passed;
+        failed += file_failed;
+        missing += file_missing;
     }
     let _ = panic::take_hook();
+    if !failing_files.is_empty() {
+        eprintln!("incomplete files: {}", failing_files.join(", "));
+    }
     eprintln!("passed {passed}, failed {failed}, not implemented {missing}");
     assert_eq!(failed, 0, "{failed} tests produced wrong results");
 }

@@ -65,7 +65,13 @@ impl Ea {
         })
     }
 
+    /// Whether the operand is in memory (not a register or an immediate).
+    pub fn is_memory(self) -> bool {
+        !matches!(self, Ea::DataReg(_) | Ea::AddrReg(_) | Ea::Immediate)
+    }
+
     /// One bit per mode, for the classes of [`ea_class`].
+
     pub fn class_bit(self) -> u16 {
         1 << match self {
             Ea::DataReg(_) => 0,
