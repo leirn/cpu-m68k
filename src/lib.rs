@@ -10,7 +10,11 @@
 
 mod bus;
 mod cpu;
+mod decode;
+pub mod instruction;
 
 pub use bus::Bus;
 pub use cpu::{Cpu, Registers, sr};
 pub use cpu_bus;
+pub use decode::decode;
+pub use instruction::Instruction;

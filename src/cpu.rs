@@ -1,4 +1,6 @@
 use crate::Bus;
+use crate::decode::decode;
+use crate::instruction::Instruction;
 
 /// Status register bits.
 pub mod sr {
@@ -129,11 +131,9 @@ impl Cpu {
     }
 
     fn execute(&mut self, bus: &mut impl Bus, opcode: u16, instr_pc: u32) {
-        match opcode {
-            // NOP
-            0x4E71 => {}
-            // STOP #imm
-            0x4E72 => {
+        match decode(opcode) {
+            Instruction::Nop => {}
+            Instruction::Stop => {
                 if !self.regs.supervisor() {
                     self.exception(bus, VECTOR_PRIVILEGE_VIOLATION, instr_pc);
                     return;
@@ -142,14 +142,14 @@ impl Cpu {
                 self.regs.sr = value & sr::VALID;
                 self.stopped = true;
             }
-            // MOVEQ #data,Dn
-            op if op & 0xF100 == 0x7000 => {
-                let reg = usize::from((op >> 9) & 7);
-                let value = op as u8 as i8 as i32 as u32;
-                self.regs.d[reg] = value;
+            Instruction::Moveq { data, reg } => {
+                let value = data as i32 as u32;
+                self.regs.d[usize::from(reg)] = value;
                 self.set_nz_clear_vc(value == 0, value & 0x8000_0000 != 0);
             }
-            _ => unimplemented!("68000 opcode {opcode:#06x} at {instr_pc:#08x}"),
+            instruction => {
+                unimplemented!("68000 {instruction:?} (opcode {opcode:#06x}) at {instr_pc:#08x}")
+            }
         }
     }
 

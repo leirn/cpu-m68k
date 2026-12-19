@@ -19,3 +19,20 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
+
+  # Decoder against the reference map, and SingleStepTests for the
+  # instructions already executed (see scripts/fetch-test-data.sh).
+  conformance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: test-data
+          key: test-data-${{ hashFiles('scripts/fetch-test-data.sh') }}
+      - run: scripts/fetch-test-data.sh
+      - name: Decoder against the reference map
+        run: cargo test --test decode_map -- --ignored
+      - name: SingleStepTests
+        run: SST_DIR=test-data/sst cargo test --release --test single_step -- --ignored --nocapture

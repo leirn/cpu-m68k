@@ -42,20 +42,46 @@ let clocks = cpu.step(&mut machine);
 
 ## Tests
 
-Per-instruction tests come from
-[SingleStepTests/680x0](https://github.com/SingleStepTests/680x0). The
-`.json.gz` files are read directly:
+`cargo test` runs the unit tests, among them a check that no opcode is
+accepted by two patterns of the decoder.
 
-```sh
-SST_DIR=path/to/680x0/68000/v1 cargo test -- --ignored --nocapture
-```
+The conformance data comes from
+[SingleStepTests/680x0](https://github.com/SingleStepTests/680x0), downloaded
+by `scripts/fetch-test-data.sh` into `test-data/`, pinned to a commit:
+
+- The decoder is checked against the reference decoding of all 65,536
+  opcodes (`map/68000.official.json`): validity, instruction, size,
+  registers and addressing modes.
+
+  ```sh
+  cargo test --test decode_map -- --ignored
+  ```
+
+- SingleStepTests compare registers, prefetch queue, memory and clocks after
+  each instruction (the `.json.gz` files are read directly):
+
+  ```sh
+  SST_DIR=test-data/sst cargo test --release --test single_step -- --ignored --nocapture
+  ```
+
+CI runs both.
 
 ## Status
 
-Skeleton: registers with USP/SSP switching, prefetch queue, reset,
-interrupts and exception processing, and the `NOP`, `STOP`, `MOVEQ`
-opcodes. Still to do: effective-address decoding, the rest of the
-instruction set, address errors, trace, and exact exception timing.
+| Step | Status |
+|---|---|
+| 1. Decoder: declarative list of patterns, runtime decoding | done, matches the reference map on all 65,536 opcodes |
+| 2. Execution of every instruction, checked with SingleStepTests | `NOP`, `STOP`, `MOVEQ` |
+| 3. 65,536-entry table built from the same patterns | only if profiling asks for it |
+
+Also in place: registers with USP/SSP switching, prefetch queue, reset,
+interrupts and exception processing.
+
+The decoder (`src/decode.rs`) describes each instruction once, as a mask, a
+value and the addressing modes it accepts (`src/instruction.rs`). A pattern
+that refuses an opcode lets the next one try, which tells overlapping
+encodings apart (ADDX where `ADD Dn,<ea>` would take a register, EXG and
+ABCD inside AND, MOVEP inside the bit operations...).
 
 ## License
 
