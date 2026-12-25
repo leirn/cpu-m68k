@@ -10,7 +10,7 @@ keywords = ["emulator", "68000", "m68k", "megadrive", "ti-89"]
 categories = ["emulators", "no-std"]
 
 [dependencies]
-cpu-bus = { version = "0.1.0", git = "https://github.com/leirn/cpu-bus", rev = "7f2bf43bbe7e9db354301090feb2a1c77ce24134" }
+cpu-bus = "0.1.0"
 
 [dev-dependencies]
 flate2 = "1"
